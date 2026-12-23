@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f766e">
+<title>DompetKu</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:15px system-ui,sans-serif;background:#f3f6f5;color:#1f2937;padding-bottom:150px}
+header{background:#0f766e;color:#fff;padding:calc(14px + env(safe-area-inset-top)) 14px 14px;position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:60px}
+header h1{font-size:18px;flex:1;text-align:center}
+header button{background:none;border:0;color:#fff;font-size:22px;padding:2px 10px}
+main{max-width:600px;margin:auto;padding:12px}
+.card{background:#fff;border-radius:14px;margin-bottom:10px;overflow:hidden;box-shadow:0 1px 3px #0001}
+.sum{display:grid;grid-template-columns:repeat(3,1fr);text-align:center;padding:12px 4px}
+.sum small{display:block;color:#6b7280}.sum b{font-size:15px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:14px;border-bottom:1px solid #eef0f2;width:100%;background:none;border-left:0;border-right:0;border-top:0;font:inherit;color:inherit;text-align:left}
+.row small{display:block;color:#6b7280}
+.in{color:#059669}.out{color:#dc2626}
+.tabs{display:flex;background:#fff;border-radius:12px;padding:4px;margin-bottom:12px}
+.tabs button{flex:1;border:0;background:none;padding:9px;border-radius:9px;font:inherit}
+.tabs .on{background:#0f766e;color:#fff}
+.empty{text-align:center;color:#9ca3af;padding:70px 20px}
+.mid{text-align:center;margin:8px;font-weight:600}
+.donut{width:190px;height:190px;border-radius:50%;margin:18px auto;display:grid;place-items:center}
+.donut::after{content:"";width:100px;height:100px;border-radius:50%;background:#f3f6f5;grid-area:1/1}
+.dot{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:8px}
+nav{position:fixed;bottom:0;left:0;right:0;background:#fff;display:flex;border-top:1px solid #e5e7eb;padding-bottom:env(safe-area-inset-bottom);z-index:3}
+nav button{flex:1;border:0;background:none;padding:8px 0;color:#9ca3af;font-size:11px}
+nav span{display:block;font-size:20px;filter:grayscale(1);opacity:.55}
+nav .on{color:#0f766e;font-weight:700}nav .on span{filter:none;opacity:1}
+#fab{position:fixed;right:18px;bottom:calc(78px + env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:flex-end;gap:10px;z-index:4}
+#fab button{border:0;border-radius:30px;padding:11px 18px;color:#fff;font:600 15px system-ui;box-shadow:0 3px 10px #0004}
+#fab .plus{width:58px;height:58px;padding:0;font-size:30px;background:#0f766e}
+dialog{border:0;border-radius:16px;padding:18px;width:min(94vw,420px);margin:auto}
+dialog::backdrop{background:#0007}
+label{display:block;font-size:13px;color:#6b7280;margin-top:10px}
+input,select{width:100%;padding:11px;border:1px solid #d1d5db;border-radius:10px;font:16px system-ui;margin-top:4px;background:#fff}
+.act{display:flex;gap:8px;margin-top:18px;flex-wrap:wrap}
+.act button{flex:1;padding:12px;border:0;border-radius:10px;font:600 14px system-ui;background:#e5e7eb}
+.act .ok{background:#0f766e;color:#fff}.act .del{background:#fee2e2;color:#b91c1c}
+</style>
+</head>
+<body>
+<header id="head"></header>
+<main id="main"></main>
+<div id="fab"></div>
+<nav id="nav"></nav>
+<dialog id="dlg"></dialog>
+<input type="file" id="file" accept=".json" hidden>
+<script>
+const KEY='dompetku-v1';
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const iso=(d=new Date())=>new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+const fmt=n=>new Intl.NumberFormat('id-ID').format(n);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const tgl=s=>new Date(s+'T00:00').toLocaleDateString('id-ID',{weekday:'short',day:'numeric',month:'short',year:'numeric'});
+const $=s=>document.querySelector(s);
+const fresh=()=>({wallets:['Uang Tunai','BCA','BRI','Mandiri','Jago','Jenius','Dana','Gopay','OVO'].map(name=>({id:uid()+name,name,initial:0})),tx:[],loans:[],reports:[]});
+let db;try{db=JSON.parse(localStorage.getItem(KEY))||fresh()}catch{db=fresh()}
+let page='tx',day=iso(),tab='now',month=iso().slice(0,7),open=false;
+function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch{alert('Gagal menyimpan. Penyimpanan penuh atau diblokir.')}render()}
+const wname=id=>db.wallets.find(w=>w.id===id)?.name??'(dihapus)';
+const paid=l=>l.paid.reduce((a,p)=>a+p.amount,0);
+function balance(id){
+  let b=db.wallets.find(w=>w.id===id).initial;
+  for(const t of db.tx){
+    if(t.wallet===id)b+=t.type==='in'?t.amount:-t.amount;
+    if(t.type==='tf'&&t.to===id)b+=t.amount;
+  }
+  for(const l of db.loans){
+    const s=l.dir==='get'?1:-1;
+    if(l.wallet===id)b+=s*l.amount;
+    for(const p of l.paid)if(p.wallet===id)b-=s*p.amount;
+  }
+  return b;
+}
+const range=(a,b)=>db.tx.filter(t=>t.date>=a&&t.date<=b);
+const total=(list,type)=>list.filter(t=>t.type===type).reduce((a,t)=>a+t.amount,0);
+function summary(list){
+  const i=total(list,'in'),o=total(list,'out');
+  return `<div class="card sum"><div><small>Masuk</small><b class="in">${fmt(i)}</b></div><div><small>Keluar</small><b class="out">${fmt(o)}</b></div><div><small>Selisih</small><b>${fmt(i-o)}</b></div></div>`;
+}
+const empty='<div class="empty">📭<br>Belum ada data</div>';
+function txRows(list){
+  if(!list.length)return empty;
+  return '<div class="card">'+list.map(t=>`<button class="row" data-a="edit" data-id="${t.id}"><div>${esc(t.type==='tf'?'Transfer':t.cat)}<small>${esc(wname(t.wallet))}${t.type==='tf'?' → '+esc(wname(t.to)):''}${t.note?' · '+esc(t.note):''}</small></div><b class="${t.type==='tf'?'':t.type}">${t.type==='out'?'-':t.type==='in'?'+':''}${fmt(t.amount)}</b></button>`).join('')+'</div>';
+}
+function donut(list){
+  const g={};list.filter(t=>t.type==='out').forEach(t=>g[t.cat]=(g[t.cat]||0)+t.amount);
+  const e=Object.entries(g).sort((a,b)=>b[1]-a[1]);if(!e.length)return empty;
+  const sum=e.reduce((a,x)=>a+x[1],0),col=['#0f766e','#f59e0b','#6366f1','#ec4899','#0ea5e9','#84cc16','#ef4444','#8b5cf6'];
+  let at=0;const stops=e.map((x,i)=>{const s=at;at+=x[1]/sum*100;return `${col[i%8]} ${s}% ${at}%`});
+  return `<div class="donut" style="background:conic-gradient(${stops})"></div><div class="card">`+e.map((x,i)=>`<div class="row"><div><i class="dot" style="background:${col[i%8]}"></i>${esc(x[0])} (${Math.round(x[1]/sum*100)}%)</div><b>${fmt(x[1])}</b></div>`).join('')+'</div>';
+}
+const bounds=m=>{const[y,n]=m.split('-').map(Number);return[m+'-01',iso(new Date(y,n,0))]};
+const views={
+  tx(){const l=range(day,day);return[`<button data-a="prev" aria-label="Sebelumnya">‹</button><h1 data-a="pick">${tgl(day)}</h1><button data-a="next" aria-label="Berikutnya">›</button><button data-a="csv" aria-label="Ekspor CSV">⤓</button>`,summary(l)+txRows(l)]},
+  wallet(){const all=db.wallets.reduce((a,w)=>a+balance(w.id),0);return['<h1>Dompet</h1>',`<div class="card"><div class="row"><b>Total Saldo</b><b>${fmt(all)}</b></div>${db.wallets.map(w=>`<button class="row" data-a="wallet" data-id="${w.id}"><span>${esc(w.name)}</span><span>${fmt(balance(w.id))} ›</span></button>`).join('')}</div>`]},
+  report(){
+    let h='<div class="tabs">'+[['now','Bulan Ini'],['month','Bulanan'],['custom','Custom']].map(([k,v])=>`<button data-a="tab" data-id="${k}" class="${tab===k?'on':''}">${v}</button>`).join('')+'</div>';
+    if(tab==='custom'){
+      h+=db.reports.length?db.reports.map(r=>{const l=range(r.from,r.to);return `<div class="card"><button class="row" data-a="report" data-id="${r.id}"><div><b>${esc(r.name)}</b><small>${tgl(r.from)} – ${tgl(r.to)}</small></div>✎</button></div>${summary(l)}${donut(l)}`}).join(''):empty;
+    }else{
+      const m=tab==='now'?iso().slice(0,7):month,[a,b]=bounds(m),l=range(a,b);
+      if(tab==='month')h+=`<input type="month" id="month" value="${month}">`;
+      h+=`<p class="mid">${tgl(a)} – ${tgl(b)}</p>`+(tab==='now'?donut(l):summary(l)+txRows([...l].sort((x,y)=>y.date.localeCompare(x.date))));
+    }
+    return['<h1>Laporan</h1>',h];
+  },
+  loan(){return['<h1>Utang & Piutang</h1>',db.loans.length?'<div class="card">'+db.loans.map(l=>{const s=l.amount-paid(l);return `<button class="row" data-a="loan" data-id="${l.id}"><div>${esc(l.name)}<small>${l.dir==='give'?'Piutang (saya meminjamkan)':'Utang (saya meminjam)'} · ${tgl(l.date)}</small></div><b class="${l.dir==='give'?'in':'out'}">${s>0?fmt(s):'Lunas ✓'}</b></button>`}).join('')+'</div>':empty]},
+  set(){return['<h1>Pengaturan</h1>','<div class="card">'+[['csv','Ekspor transaksi ke CSV (Excel)'],['backup','Cadangkan data (JSON)'],['restore','Pulihkan dari cadangan'],['wipe','Hapus semua data']].map(([a,t])=>`<button class="row" data-a="${a}">${t}<span>›</span></button>`).join('')+'</div><p class="mid" style="font-weight:400;color:#6b7280">Data hanya tersimpan di perangkat ini. Cadangkan secara rutin.</p>']}
+};
+const fabs={tx:[['tf','⇄ Transfer','#6b7280'],['in','＋ Pemasukan','#059669'],['out','－ Pengeluaran','#dc2626']],loan:[['give','Beri pinjaman','#dc2626'],['get','Terima pinjaman','#d97706']]};
+function render(){
+  const[h,m]=views[page]();$('#head').innerHTML=h;$('#main').innerHTML=m;
+  const plus=fabs[page]||page==='wallet'||(page==='report'&&tab==='custom');
+  $('#fab').innerHTML=plus?(open&&fabs[page]?fabs[page].map(([k,t,c])=>`<button data-a="new" data-id="${k}" style="background:${c}">${t}</button>`).join(''):'')+'<button class="plus" data-a="plus" aria-label="Tambah">+</button>':'';
+  $('#nav').innerHTML=[['tx','📒','Transaksi'],['wallet','👛','Dompet'],['report','📊','Laporan'],['loan','🤝','Pinjaman'],['set','⚙️','Atur']].map(([k,i,t])=>`<button data-a="go" data-id="${k}" class="${page===k?'on':''}"><span>${i}</span>${t}</button>`).join('');
+}
+/* Formulir */
+const field=(label,name,val='',type='text',extra='')=>`<label>${label}<input name="${name}" type="${type}" value="${esc(val)}" ${extra}></label>`;
+const money=(label,name,val,extra='required min="1"')=>field(label,name,val,'number',`inputmode="numeric" step="1" ${extra}`);
+const wsel=(label,name,val)=>`<label>${label}<select name="${name}">${db.wallets.map(w=>`<option value="${w.id}" ${w.id===val?'selected':''}>${esc(w.name)}</option>`).join('')}</select></label>`;
+function form(title,body,onSave,onDel){
+  const d=$('#dlg');
+  d.innerHTML=`<form><h3>${title}</h3>${body}<div class="act">${onDel?'<button type="button" class="del">Hapus</button>':''}<button type="button" class="no">Batal</button><button class="ok">Simpan</button></div></form>`;
+  d.querySelector('.no').onclick=()=>d.close();
+  if(onDel)d.querySelector('.del').onclick=()=>{if(confirm('Hapus data ini?')&&onDel()!==false){d.close();save()}};
+  d.querySelector('form').onsubmit=e=>{e.preventDefault();if(onSave(Object.fromEntries(new FormData(e.target)))!==false){d.close();save()}};
+  d.showModal();
+}
+const drop=(k,id)=>db[k]=db[k].filter(x=>x.id!==id);
+function txForm(type,t){
+  if(!db.wallets.length)return alert('Tambahkan dompet dulu.');
+  const cats=[...new Set([...(type==='in'?['Gaji','Bonus','Komisi','Lainnya']:['Makanan','Transportasi','Belanja','Tagihan','Kesehatan','Hiburan','Lainnya']),...db.tx.filter(x=>x.type===type).map(x=>x.cat)])];
+  form((t?'Ubah ':'Tambah ')+{in:'Pemasukan',out:'Pengeluaran',tf:'Transfer'}[type],
+    money('Jumlah (Rp)','amount',t?.amount)+wsel(type==='tf'?'Dari dompet':'Dompet','wallet',t?.wallet)+
+    (type==='tf'?wsel('Ke dompet','to',t?.to??db.wallets[1]?.id):field('Kategori','cat',t?.cat,'text','list="cats" required')+`<datalist id="cats">${cats.map(c=>`<option value="${esc(c)}">`).join('')}</datalist>`)+
+    field('Tanggal','date',t?.date??day,'date','required')+field('Catatan','note',t?.note),
+    v=>{
+      if(type==='tf'&&v.wallet===v.to){alert('Dompet asal dan tujuan harus berbeda.');return false}
+      const n={...v,id:t?.id??uid(),type,amount:+v.amount};
+      t?Object.assign(t,n):db.tx.push(n);day=v.date;
+    },t&&(()=>{drop('tx',t.id)}));
+}
+function walletForm(w){
+  form(w?'Ubah Dompet':'Tambah Dompet',field('Nama','name',w?.name,'text','required')+money('Saldo awal (Rp)','initial',w?.initial??0,'required'),
+    v=>{const n={id:w?.id??uid(),name:v.name,initial:+v.initial};w?Object.assign(w,n):db.wallets.push(n)},
+    w&&(()=>{
+      if(db.tx.some(t=>t.wallet===w.id||t.to===w.id)||db.loans.some(l=>l.wallet===w.id||l.paid.some(p=>p.wallet===w.id))){alert('Dompet ini sudah dipakai transaksi, jadi tidak bisa dihapus.');return false}
+      drop('wallets',w.id)}));
+}
+function loanForm(dir){
+  if(!db.wallets.length)return alert('Tambahkan dompet dulu.');
+  form(dir==='give'?'Beri Pinjaman':'Terima Pinjaman',field('Nama orang','name','','text','required')+money('Jumlah (Rp)','amount')+wsel('Dompet','wallet')+field('Tanggal','date',iso(),'date','required'),
+    v=>{db.loans.push({...v,id:uid(),dir,amount:+v.amount,paid:[]})});
+}
+function payForm(l){
+  const s=l.amount-paid(l);
+  form(esc(l.name),`<p>Total ${fmt(l.amount)} · Sisa <b>${fmt(s)}</b></p>`+l.paid.map(p=>`<p><small>${tgl(p.date)}: dibayar ${fmt(p.amount)} (${esc(wname(p.wallet))})</small></p>`).join('')+
+    (s>0?money('Bayar / cicil (Rp)','amount','',`required min="1" max="${s}"`)+wsel('Dompet','wallet',l.wallet)+field('Tanggal','date',iso(),'date','required'):'<p>Sudah lunas ✓</p>'),
+    v=>{if(s>0)l.paid.push({...v,amount:+v.amount})},()=>{drop('loans',l.id)});
+}
+function reportForm(r){
+  form(r?'Ubah Laporan':'Tambah Laporan',field('Nama laporan','name',r?.name,'text','required')+field('Dari','from',r?.from??iso(),'date','required')+field('Sampai','to',r?.to??iso(),'date','required'),
+    v=>{if(v.from>v.to){alert('Tanggal awal melewati tanggal akhir.');return false}const n={...v,id:r?.id??uid()};r?Object.assign(r,n):db.reports.push(n)},
+    r&&(()=>{drop('reports',r.id)}));
+}
+function download(name,text,type){
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+function csv(){
+  const q=s=>{s=String(s??'');if(/^[=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
+  const rows=[['Tanggal','Jenis','Kategori','Dompet','Ke','Jumlah','Catatan'],...[...db.tx].sort((a,b)=>a.date.localeCompare(b.date)).map(t=>[t.date,{in:'Pemasukan',out:'Pengeluaran',tf:'Transfer'}[t.type],t.cat,wname(t.wallet),t.to?wname(t.to):'',t.amount,t.note])];
+  download('dompetku-'+iso()+'.csv','\ufeff'+rows.map(r=>r.map(q).join(';')).join('\r\n'),'text/csv');
+}
+const shift=n=>{const d=new Date(day+'T00:00');d.setDate(d.getDate()+n);day=iso(d)};
+const actions={
+  go:id=>{page=id;scrollTo(0,0)},tab:id=>tab=id,prev:()=>shift(-1),next:()=>shift(1),
+  pick:()=>form('Pilih Tanggal',field('Tanggal','d',day,'date','required'),v=>{day=v.d}),
+  plus:()=>{if(fabs[page])open=!open;else page==='wallet'?walletForm():reportForm()},
+  new:id=>page==='tx'?txForm(id):loanForm(id),
+  edit:id=>{const t=db.tx.find(x=>x.id===id);txForm(t.type,t)},
+  wallet:id=>walletForm(db.wallets.find(x=>x.id===id)),
+  loan:id=>payForm(db.loans.find(x=>x.id===id)),
+  report:id=>reportForm(db.reports.find(x=>x.id===id)),
+  csv,backup:()=>download('cadangan-dompetku-'+iso()+'.json',JSON.stringify(db),'application/json'),
+  restore:()=>$('#file').click(),
+  wipe:()=>{if(confirm('Hapus SEMUA data? Tidak bisa dibatalkan.')){db=fresh();save()}}
+};
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-a]');if(!b)return;
+  const a=b.dataset.a;if(a!=='plus')open=false;
+  actions[a](b.dataset.id);render();
+});
+document.addEventListener('change',e=>{if(e.target.id==='month'&&e.target.value){month=e.target.value;render()}});
+$('#file').onchange=async e=>{
+  try{
+    const d=JSON.parse(await e.target.files[0].text());
+    if(!['wallets','tx','loans','reports'].every(k=>Array.isArray(d[k])))throw 0;
+    if(confirm('Ganti semua data dengan isi cadangan?')){db=d;save()}
+  }catch{alert('File cadangan tidak valid.')}
+  e.target.value='';
+};
+render();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
